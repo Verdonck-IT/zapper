@@ -1,7 +1,7 @@
 {
-  "versionCode": 7,
-  "versionName": "0.3.1",
-  "apk": "app/zapper-7.apk",
-  "sha256": "6ce98e2846730e6a3b696f4c334a921f194d7230b713082160915496a47720c0",
-  "providerApiVersion": 5
+  "versionCode": 8,
+  "versionName": "0.4.0",
+  "apk": "app/zapper-8.apk",
+  "sha256": "fc0de9915fa0722aa96353156a41ea3f0a9407799a270d7c26719e89ae4ff815",
+  "providerApiVersion": 6
 }
