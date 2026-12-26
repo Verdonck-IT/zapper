@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-19T09:20:27+00:00",
-  "apiVersion": 5,
+  "generatedAt": "2026-12-26T12:28:18+00:00",
+  "apiVersion": 6,
   "plugins": [
     {
       "id": "focuswtv",
@@ -23,6 +23,16 @@
       "sha256": "9ae8b6fc2c1dc031f5efd42490593dccb4521c15ba4870f03df9107b4fe4e0a7"
     },
     {
+      "id": "focuswtv",
+      "name": "Focus & WTV",
+      "build": 12,
+      "version": "2026.12.26.12",
+      "apiVersion": 6,
+      "entryClass": "be.verdonckit.zapper.plugins.focuswtv.FocusWtvProvider",
+      "file": "plugins/focuswtv/focuswtv-12.jar",
+      "sha256": "bcc2a8496a3d0a523f19960601b6a80cb1197298e99b401eadd959bbf32e5586"
+    },
+    {
       "id": "play",
       "name": "Play",
       "build": 8,
@@ -41,6 +51,16 @@
       "entryClass": "be.verdonckit.zapper.plugins.play.PlayProvider",
       "file": "plugins/play/play-11.jar",
       "sha256": "ecac61592079729b5d75bcff8a5df7439bcd86e6211c57ce0fcd31e9137c41ab"
+    },
+    {
+      "id": "play",
+      "name": "Play",
+      "build": 12,
+      "version": "2026.12.26.12",
+      "apiVersion": 6,
+      "entryClass": "be.verdonckit.zapper.plugins.play.PlayProvider",
+      "file": "plugins/play/play-12.jar",
+      "sha256": "b73d8d63b61188e98920b14d851de6d357c9488edf0cd6850789e7ad76440f56"
     },
     {
       "id": "vrtmax",
@@ -63,6 +83,16 @@
       "sha256": "eec66b7cf0fd12f57b0c0f3f46ccda0fa4a1a4747b65f91fa7805965e7451960"
     },
     {
+      "id": "vrtmax",
+      "name": "VRT MAX",
+      "build": 12,
+      "version": "2026.12.26.12",
+      "apiVersion": 6,
+      "entryClass": "be.verdonckit.zapper.plugins.vrtmax.VrtMaxProvider",
+      "file": "plugins/vrtmax/vrtmax-12.jar",
+      "sha256": "8f8106006e60915029e823d80a25bb76afa54116be911a63c95151945e2fc6c9"
+    },
+    {
       "id": "vtmgo",
       "name": "VTM GO",
       "build": 9,
@@ -71,6 +101,16 @@
       "entryClass": "be.verdonckit.zapper.plugins.vtmgo.VtmGoProvider",
       "file": "plugins/vtmgo/vtmgo-9.jar",
       "sha256": "7af9316321ed962cb70041842e86ca20e0815826edfb4bebabb1acf57b0d74e0"
+    },
+    {
+      "id": "vtmgo",
+      "name": "VTM GO",
+      "build": 12,
+      "version": "2026.12.26.12",
+      "apiVersion": 6,
+      "entryClass": "be.verdonckit.zapper.plugins.vtmgo.VtmGoProvider",
+      "file": "plugins/vtmgo/vtmgo-12.jar",
+      "sha256": "94d547faf2889bceaa073e8090b65bc8fcfdfd768ea63cf2dbbf9d5959ffed98"
     }
   ]
 }
