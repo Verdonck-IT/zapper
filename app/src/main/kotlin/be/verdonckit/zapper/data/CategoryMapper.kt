@@ -96,10 +96,13 @@ class CategoryMapper(json: String) {
                 .replace(Regex("\\s+"), " ")
                 .trim()
 
+        /** Titel om op te vergelijken: zonder jaartal, lidwoord, accenten en hoofdletters. */
+        fun titleKey(title: String): String =
+            normalize(title.replace(Regex("\\(\\d{4}\\)"), "")).removePrefix("de ").removePrefix("het ").removePrefix("the ")
+
         /** "De Ideale Wereld (2024)" en "de ideale wereld" vallen samen. */
         fun dedupKey(item: CatalogItem): String {
-            val base = normalize(item.title.replace(Regex("\\(\\d{4}\\)"), ""))
-                .removePrefix("de ").removePrefix("het ").removePrefix("the ")
+            val base = titleKey(item.title)
             return when {
                 item.kind == ItemKind.LIVE -> "live|$base"
                 item.kind == ItemKind.MOVIE && item.year != null -> "$base|${item.year}"

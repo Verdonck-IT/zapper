@@ -24,6 +24,27 @@ class VtmGoContractTest : ContractTest("VTMGO") {
 class VtmGoUnitTest {
 
     @Test
+    fun `lopend programma met seizoen en aflevering`() {
+        val live = JSONObject(
+            """{"channels":[
+              {"channelId":"vtm2","broadcasts":[{"episodeTitle":"Babymoord","programImageUrl":"p","episodeImageUrl":"e",
+                "startsAt":"2026-12-26T11:30:00+01:00","endsAt":"2026-12-26T12:25:00+01:00","title":{"label":"Achter Gesloten Deuren"},
+                "seasonAndEpisodeLabel":{"label":"S4 A42"}},
+                {"episodeTitle":null,"startsAt":"2026-12-26T12:25:00+01:00","endsAt":"2026-12-26T13:00:00+01:00","title":{"label":"Straks"}},
+                {"episodeTitle":null,"startsAt":"2026-12-26T10:00:00+01:00","endsAt":"2026-12-26T11:30:00+01:00","title":{"label":"Voorbij"}}]},
+              {"channelId":"vtm3","broadcasts":[{"episodeTitle":null,"startsAt":"2026-12-26T05:40:00+01:00","endsAt":"2026-12-26T14:05:00+01:00",
+                "title":{"label":"Geen uitzending"},"seasonAndEpisodeLabel":null}]}]}""",
+        )
+        val guide = VtmGoProvider.guide(live, OffsetDateTime.parse("2026-12-26T12:00:00+01:00").toInstant().toEpochMilli())
+        assertEquals(listOf("Achter Gesloten Deuren", "Straks"), guide.map { it.title })
+        val p = guide.first()
+        assertEquals("live-vtm2", p.channelItemId)
+        assertEquals("Achter Gesloten Deuren", p.title)
+        assertEquals(4 to 42, p.seasonNumber to p.episodeNumber)
+        assertEquals("e", p.imageUrl)
+    }
+
+    @Test
     fun `thema's uit rijtitels`() {
         assertEquals(listOf("thema-comedy"), VtmGoProvider.themes("Komische series"))
         assertEquals(listOf("thema-crime", "thema-truecrime"), VtmGoProvider.themes("True crime"))

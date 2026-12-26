@@ -12,6 +12,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import be.verdonckit.zapper.AppGraph
 import be.verdonckit.zapper.data.SyncResult
 import be.verdonckit.zapper.graph
 import be.verdonckit.zapper.plugin.UpdateOutcome
@@ -30,6 +31,11 @@ class MaintenanceWorker(context: Context, params: WorkerParameters) : CoroutineW
 
         // Worker kan in een vers proces starten, vóór de app zelf de plugins laadde.
         if (graph.plugins.plugins.value.isEmpty()) graph.plugins.loadInstalled()
+
+        if (inputData.getBoolean(KEY_GUIDE_ONLY, false)) {
+            rememberGuide(graph)
+            return Result.success()
+        }
 
         // Na een app-update met een nieuwe plugin-API laden de oude builds niet meer: dan meteen updaten.
         if (inputData.getBoolean(KEY_ONLY_IF_STALE, false) && !graph.plugins.hasUnloadedPlugins) {
@@ -53,6 +59,11 @@ class MaintenanceWorker(context: Context, params: WorkerParameters) : CoroutineW
         return Result.success()
     }
 
+    private suspend fun rememberGuide(graph: AppGraph) {
+        runCatching { graph.liveGuide.refresh(); graph.airedLog.record() }
+            .onFailure { Log.w(TAG, "tv-gids onthouden mislukt: ${it.message}") }
+    }
+
     private fun describe(o: UpdateOutcome) = when (o) {
         is UpdateOutcome.Installed -> "${o.id}: ${o.version} geïnstalleerd"
         is UpdateOutcome.RolledBack -> "${o.id}: ${o.version} teruggedraaid (${o.reason})"
@@ -62,6 +73,7 @@ class MaintenanceWorker(context: Context, params: WorkerParameters) : CoroutineW
     companion object {
         private const val TAG = "Maintenance"
         private const val KEY_ONLY_IF_STALE = "onlyIfStale"
+        private const val KEY_GUIDE_ONLY = "guideOnly"
 
         private val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
@@ -71,6 +83,12 @@ class MaintenanceWorker(context: Context, params: WorkerParameters) : CoroutineW
                 .build()
             WorkManager.getInstance(context)
                 .enqueueUniquePeriodicWork("maintenance", ExistingPeriodicWorkPolicy.KEEP, request)
+            // De gidsen kijken maar enkele uren vooruit: vaker kort ophalen, zodat ook de avond onthouden wordt.
+            val guide = PeriodicWorkRequestBuilder<MaintenanceWorker>(3, TimeUnit.HOURS)
+                .setConstraints(constraints)
+                .setInputData(workDataOf(KEY_GUIDE_ONLY to true))
+                .build()
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork("guide", ExistingPeriodicWorkPolicy.KEEP, guide)
         }
 
         fun runNow(context: Context, onlyIfStale: Boolean = false) {

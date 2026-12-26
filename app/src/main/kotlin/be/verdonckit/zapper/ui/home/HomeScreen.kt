@@ -28,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -42,6 +41,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import be.verdonckit.zapper.ui.components.Button
 import androidx.tv.material3.MaterialTheme
@@ -50,7 +50,12 @@ import be.verdonckit.zapper.data.ItemEntity
 import be.verdonckit.zapper.graph
 import be.verdonckit.zapper.player.PlayerActivity
 import be.verdonckit.zapper.ui.components.BackToTop
+import be.verdonckit.zapper.ui.components.CardBadge
+import be.verdonckit.zapper.ui.components.LivePreviewSetting
+import be.verdonckit.zapper.ui.components.OutlinedButton
+import be.verdonckit.zapper.ui.components.PreviewSource
 import be.verdonckit.zapper.ui.components.TrackedFocusRequester
+import be.verdonckit.zapper.ui.components.enterFocus
 import be.verdonckit.zapper.ui.components.focusRequester
 import be.verdonckit.zapper.ui.components.isTouchDevice
 import be.verdonckit.zapper.ui.components.touchClickable
@@ -88,6 +93,8 @@ fun HomeScreen(onOpen: (ItemEntity) -> Unit, onNavigate: (SidebarDestination) ->
     // De eerste kaart bovenaan heeft [firstCard] en staat hier bewust niet in: "Verder kijken" kan
     // herschikken, en dan zou een andere kaart via deze map ook firstCard krijgen.
     val cardFocus = remember { HashMap<String, TrackedFocusRequester>() }
+    // Per rij de kaart waar je stond.
+    val lastInRow = remember { HashMap<String, TrackedFocusRequester>() }
     var lastFocusedCard by remember { mutableStateOf<TrackedFocusRequester?>(null) }
 
     fun closeSidebar() {
@@ -100,16 +107,27 @@ fun HomeScreen(onOpen: (ItemEntity) -> Unit, onNavigate: (SidebarDestination) ->
 
     // Terug: eerst naar de eerste kaart bovenaan; staat die al in focus, dan opent het menu (app sluit nooit).
     BackToTop(
-        atTop = { firstCardFocused || state.rows.isEmpty() },
+        // Tablet: geen focus nodig, enkel de scrollstand telt (focus op de knop zou het hoofdbeeld wegduwen).
+        atTop = { firstCardFocused || state.rows.isEmpty() || (touch && !listState.canScrollBackward) },
         toTop = {
             listState.scrollToItem(0)
             firstRowState.scrollToItem(0)
-            firstCard.requester.requestFocusAfterLayout { firstCardFocused }
+            lastInRow.clear()
+            if (!touch) firstCard.requester.requestFocusAfterLayout { firstCardFocused }
         },
         onBackAtTop = { sidebarOpen = true },
     )
 
-    val hero = focused ?: state.rows.firstOrNull()?.tiles?.firstOrNull()
+    // Focus op de knoppen bovenaan (of nog nergens): het uitgelichte voorstel. Anders de kaart met de focus,
+    // in de versie van nu (een live-kaart verandert met het programma).
+    val spotlight = state.spotlight
+    val hero = focused?.let { f -> state.rows.firstNotNullOfOrNull { row -> row.tiles.firstOrNull { it.id == f.id } } ?: f }
+        ?: spotlight ?: state.rows.firstOrNull()?.tiles?.firstOrNull()
+    val previews = remember { mutableStateOf(!touch && LivePreviewSetting.enabled(context)) }
+
+    fun play(target: PlayTarget) = context.startActivity(
+        PlayerActivity.intent(context, target.providerId, target.playableId, target.title, target.itemKey, target.imageUrl),
+    )
 
     fun activate(tile: Tile) {
         // Ook "Verder kijken" opent eerst het programma (met de volgende aflevering klaar);
@@ -117,9 +135,7 @@ fun HomeScreen(onOpen: (ItemEntity) -> Unit, onNavigate: (SidebarDestination) ->
         val play = tile.play
         when {
             tile.item != null -> onOpen(tile.item)
-            play != null -> context.startActivity(
-                PlayerActivity.intent(context, play.providerId, play.playableId, play.title, play.itemKey, play.imageUrl),
-            )
+            play != null -> play(play)
         }
     }
 
@@ -144,7 +160,8 @@ fun HomeScreen(onOpen: (ItemEntity) -> Unit, onNavigate: (SidebarDestination) ->
                 providerLabel = state.providerNames[hero.providerId],
                 // Vaste hoogte (rijen springen niet bij elke focuswissel), maar zonder lege band eronder.
                 modifier = modifier.padding(start = 56.dp, top = 12.dp, bottom = 8.dp).height(184.dp),
-                descriptionLines = 2,
+                descriptionLines = if (hero.reason != null) 1 else 2,
+                reason = hero.reason,
             )
         }
 
@@ -204,6 +221,19 @@ fun HomeScreen(onOpen: (ItemEntity) -> Unit, onNavigate: (SidebarDestination) ->
                     // Tablet: hoofdbeeld als eerste item; tik opent het programma.
                     item(key = "hero") { HeroBlock(Modifier.touchClickable { activate(hero) }) }
                 }
+                if (spotlight != null) {
+                    item(key = "spotlight") {
+                        SpotlightButtons(
+                            tile = spotlight,
+                            first = Modifier
+                                .focusRequester(firstCard)
+                                .onFocusChanged { firstCardFocused = it.isFocused },
+                            onFocus = { focused = null; lastFocusedCard = firstCard },
+                            onPlay = ::play,
+                            onOpen = onOpen,
+                        )
+                    }
+                }
                 itemsIndexed(state.rows, key = { _, row -> row.id }) { rowIndex, row ->
                     val ownRowState = rememberLazyListState()
                     Column {
@@ -220,18 +250,19 @@ fun HomeScreen(onOpen: (ItemEntity) -> Unit, onNavigate: (SidebarDestination) ->
                         }
                         // ▲/▼ naar deze rij: terug naar de kaart waar je in deze rij stond, de eerste keer
                         // naar de eerste kaart (niet de kaart die toevallig het dichtst bij staat).
-                        val rowFirst = if (rowIndex == 0) firstCard
+                        val isTopRow = rowIndex == 0 && spotlight == null
+                        val rowFirst = if (isTopRow) firstCard
                         else cardFocus.getOrPut("${row.id}/${row.tiles.first().id}") { TrackedFocusRequester() }
                         DefaultScrollInside(defaultScroll) {
                         LazyRow(
                             state = if (rowIndex == 0) firstRowState else ownRowState,
                             contentPadding = PaddingValues(horizontal = 56.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            // Fallback enkel als die kaart er echt is (weggescrold of net vervangen = crash).
-                            modifier = Modifier.focusRestorer { rowFirst.orDefault() },
+                            // Enkel een kaart die er echt is (weggescrold of net vervangen = crash).
+                            modifier = Modifier.enterFocus { (lastInRow[row.id]?.takeIf { it.isAttached } ?: rowFirst).orDefault() },
                         ) {
                             items(row.tiles, key = { it.id }) { tile ->
-                                val isFirst = rowIndex == 0 && tile == row.tiles.first()
+                                val isFirst = isTopRow && tile.id == row.tiles.first().id
                                 val cardKey = "${row.id}/${tile.id}"
                                 val requester = if (isFirst) firstCard else cardFocus.getOrPut(cardKey) { TrackedFocusRequester() }
                                 ContentCard(
@@ -239,10 +270,12 @@ fun HomeScreen(onOpen: (ItemEntity) -> Unit, onNavigate: (SidebarDestination) ->
                                     imageUrls = tile.imageUrls,
                                     brandColor = state.brandColor(tile.providerId),
                                     logoUrl = tile.logoUrl,
-                                    providerLabel = state.providerNames[tile.providerId],
+                                    providerLabel = tile.label ?: state.providerNames[tile.providerId],
                                     progress = tile.progress,
+                                    badge = if (tile.live) CardBadge("●  LIVE", ZapperColors.Accent) else null,
+                                    preview = tile.play?.takeIf { tile.live && previews.value }?.let { PreviewSource(it.providerId, it.playableId) },
                                     onClick = { activate(tile) },
-                                    onFocus = { focused = tile; lastFocusedCard = requester },
+                                    onFocus = { focused = tile; lastFocusedCard = requester; lastInRow[row.id] = requester },
                                     onLongClick = if (row.id == "continue" && tile.removable) ({ menuFor = tile }) else null,
                                     modifier = Modifier
                                         .focusRequester(requester)
@@ -251,6 +284,14 @@ fun HomeScreen(onOpen: (ItemEntity) -> Unit, onNavigate: (SidebarDestination) ->
                             }
                         }
                         }
+                    }
+                }
+                if (state.rows.isNotEmpty()) {
+                    item(key = "all") {
+                        OutlinedButton(
+                            onClick = { onNavigate(SidebarDestination.SEARCH) },
+                            modifier = Modifier.padding(start = 56.dp, top = 8.dp),
+                        ) { Text("Alle categorieën  →") }
                     }
                 }
             }
@@ -300,11 +341,48 @@ fun HomeScreen(onOpen: (ItemEntity) -> Unit, onNavigate: (SidebarDestination) ->
 
     LifecycleResumeEffect(Unit) {
         vm.refreshContinue()
-        onPauseOrDispose { }
+        previews.value = !touch && LivePreviewSetting.enabled(context)
+        val guide = lifecycleScope.launch { vm.keepGuideFresh() }
+        onPauseOrDispose { guide.cancel() }
     }
 
     LaunchedEffect(state.rows.isNotEmpty()) {
-        if (state.rows.isNotEmpty()) runCatching { firstCard.requester.requestFocus() }
+        if (state.rows.isNotEmpty() && !touch) runCatching { firstCard.requester.requestFocus() }
+    }
+}
+
+/**
+ * Knoppen bij het uitgelichte voorstel in het hoofdbeeld. Meteen afspelen enkel voor live en voor de aflevering
+ * die na live kijken klaarstaat; anders eerst het programma, dat de juiste volgende aflevering kent (de lijst
+ * van het platform kan een oude, half bekeken aflevering bevatten).
+ */
+@Composable
+private fun SpotlightButtons(
+    tile: Tile,
+    first: Modifier,
+    onFocus: () -> Unit,
+    onPlay: (PlayTarget) -> Unit,
+    onOpen: (ItemEntity) -> Unit,
+) {
+    val item = tile.item
+    val play = tile.play?.takeIf { tile.live || tile.liveWatchId != null || item == null }
+    val track = Modifier.onFocusChanged { if (it.isFocused) onFocus() }
+    Row(Modifier.padding(start = 56.dp, top = 4.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        // Altijd dezelfde eerste knop: wisselt het voorstel net na het openen, dan blijft de focus staan.
+        Button(
+            onClick = { if (play != null) onPlay(play) else item?.let(onOpen) },
+            modifier = first.then(track),
+        ) {
+            Text(
+                when {
+                    tile.live -> "▶  Kijk live"
+                    play != null -> "▶  Afspelen"
+                    tile.play != null -> "▶  Verder kijken"
+                    else -> "Bekijk"
+                },
+            )
+        }
+        if (play != null && item != null) OutlinedButton(onClick = { onOpen(item) }, modifier = track) { Text("Meer info") }
     }
 }
 

@@ -9,6 +9,8 @@ import be.verdonckit.zapper.api.ErrorKind
 import be.verdonckit.zapper.api.HostServices
 import be.verdonckit.zapper.api.ItemDetails
 import be.verdonckit.zapper.api.ItemKind
+import be.verdonckit.zapper.api.GUIDE_LENGTH
+import be.verdonckit.zapper.api.LiveProgram
 import be.verdonckit.zapper.api.LoginResult
 import be.verdonckit.zapper.api.NativeCategory
 import be.verdonckit.zapper.api.Page
@@ -21,6 +23,8 @@ import be.verdonckit.zapper.api.StreamingProvider
 import be.verdonckit.zapper.api.WatchProgress
 import be.verdonckit.zapper.api.postJson
 import org.json.JSONObject
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Base64
 
 class VrtMaxProvider : StreamingProvider {
@@ -167,6 +171,25 @@ class VrtMaxProvider : StreamingProvider {
         return out
     }
 
+    /** De programmagids van VRT MAX: per zender de lopende uitzending, met een schermafdruk van de livestream. */
+    override suspend fun tvGuide(): List<LiveProgram> {
+        val withPage = LIVE_CHANNELS.filter { it.pageSlug != null }
+        val query = "query TvGuide { " + withPage.withIndex().joinToString(" ") { (i, ch) ->
+            "c$i: page(id: ${jsonString("/vrtmax/tv-gids/${ch.pageSlug}/")}) { ... on ElectronicProgramGuidePage { current { tile { " +
+                "... on LivestreamTile { title description image { templateUrl } statusMeta { value } " +
+                "progress { durationInSeconds progressInSeconds } } } } " +
+                "next { ... on PaginatedTileList { paginatedItems(first: ${GUIDE_LENGTH - 1}) { edges { node { ... on EpisodeTile { " +
+                "title description image { templateUrl } indexMeta { value } statusMeta { value } action { ... on LinkAction { link } } } } } } } } } }"
+        } + " }"
+        val data = api.graphql("TvGuide", query, "{}")
+        return withPage.withIndex().flatMap { (i, ch) ->
+            val now = host.nowMillis()
+            val current = data.path("c$i", "current", "tile")?.let { onAir(ch.streamId, it, now) }
+            val next = data.path("c$i", "next", "paginatedItems")?.arr("edges")?.objects().orEmpty().mapNotNull { it.obj("node") }
+            listOfNotNull(current) + upcoming(ch.streamId, next, current?.endMillis ?: now)
+        }
+    }
+
     private fun programTile(node: JSONObject, categoryId: String?): CatalogItem? {
         val programName = programNameFromLink(node.str("link") ?: return null) ?: return null
         val heading = node.path("preview", "heading")
@@ -247,6 +270,7 @@ class VrtMaxProvider : StreamingProvider {
             episodeNumber = metas.firstNotNullOfOrNull { numberAfter(it, "Aflevering") } ?: fromLink?.get(2)?.toIntOrNull(),
             available = node.optBoolean("available", true),
             progress = watchProgress(progress),
+            publishedAtMillis = publishedAt(node),
         )
     }
 
@@ -424,6 +448,14 @@ class VrtMaxProvider : StreamingProvider {
     }
 
     companion object {
+        /**
+         * VRT geeft geen datum mee, maar het artikel-id in de trackinggegevens is het aanmaakmoment in milliseconden
+         * (nagekeken op 26/12/2026: enkele dagen tot twee weken voor de uitzending).
+         */
+        internal fun publishedAt(node: JSONObject): Long? =
+            node.obj("trackingData")?.str("data")?.let { runCatching { JSONObject(it).str("\$tapi") }.getOrNull() }
+                ?.takeIf { it.length == 13 }?.toLongOrNull()
+
         private const val PAGE_SIZE = 50
         private const val RESUME_MARGIN = 30
         private val SEASON_EPISODE_IN_LINK = Regex("""-s(\d+)a(\d+)/?$""")
@@ -486,6 +518,79 @@ class VrtMaxProvider : StreamingProvider {
             }
             return "{\"facets\":[$facets],\"mediaType\":\"video\"}"
         }
+
+        private val TIME_RANGE = Regex("""(\d{1,2}):(\d{2}) tot (\d{1,2}):(\d{2})""")
+        private val EPISODE_NUMBER = Regex("""(?i)^aflevering (\d+)$""")
+        private val BRUSSELS = ZoneId.of("Europe/Brussels")
+
+        /**
+         * Lopende uitzending uit de gids. De uren staan als tekst ("11:58 tot 12:24"); `progress` schuift
+         * elke seconde op en is dus enkel de terugval. Voorbij middernacht hoort het begin bij gisteren.
+         */
+        internal fun onAir(streamId: String, tile: JSONObject, nowMillis: Long): LiveProgram? {
+            val title = tile.str("title") ?: return null
+            val now = Instant.ofEpochMilli(nowMillis).atZone(BRUSSELS)
+            val range = tile.arr("statusMeta").objects().firstNotNullOfOrNull { m -> m.str("value")?.let { TIME_RANGE.find(it) } }
+                ?.groupValues?.drop(1)?.map { it.toInt() }
+            var start: Long? = null
+            var end: Long? = null
+            if (range != null) {
+                var from = now.toLocalDate().atTime(range[0] % 24, range[1]).atZone(BRUSSELS)
+                if (from.isAfter(now.plusMinutes(5))) from = from.minusDays(1)
+                var to = from.toLocalDate().atTime(range[2] % 24, range[3]).atZone(BRUSSELS)
+                if (!to.isAfter(from)) to = to.plusDays(1)
+                start = from.toInstant().toEpochMilli()
+                end = to.toInstant().toEpochMilli()
+            } else {
+                tile.obj("progress")?.let { p ->
+                    start = nowMillis - p.optLong("progressInSeconds") * 1000
+                    end = start!! + p.optLong("durationInSeconds") * 1000
+                }
+            }
+            val description = tile.str("description")
+            return LiveProgram(
+                channelItemId = "live-$streamId",
+                title = title,
+                episodeTitle = description,
+                episodeNumber = episodeNumber(description),
+                // Schermafdruk op een vaste URL, om de 2 min vernieuwd: de tijd erbij omzeilt de beeldcache.
+                imageUrl = tile.obj("image")?.str("templateUrl")?.let { "$it?t=${nowMillis / 120_000}" },
+                startMillis = start,
+                endMillis = end,
+            )
+        }
+
+        private val START_TIME = Regex("""(\d{1,2}):(\d{2})""")
+        private val MINUTES = Regex("""(\d+) min""")
+
+        /** "Later vandaag": beginuur in `indexMeta` ("12:27u"), duur in `statusMeta` ("29 min"); loopt door na middernacht. */
+        internal fun upcoming(streamId: String, tiles: List<JSONObject>, afterMillis: Long): List<LiveProgram> {
+            // Marge: het lopende programma kan volgens de gids iets later eindigen dan het volgende begint.
+            var after = Instant.ofEpochMilli(afterMillis).atZone(BRUSSELS).minusMinutes(15)
+            return tiles.mapNotNull { tile ->
+                val time = tile.arr("indexMeta").objects().firstNotNullOfOrNull { m -> m.str("value")?.let { START_TIME.find(it) } }
+                    ?: return@mapNotNull null
+                var from = after.toLocalDate().atTime(time.groupValues[1].toInt() % 24, time.groupValues[2].toInt()).atZone(BRUSSELS)
+                if (from.isBefore(after)) from = from.plusDays(1)
+                after = from
+                val minutes = tile.arr("statusMeta").objects().firstNotNullOfOrNull { m -> m.str("value")?.let { MINUTES.find(it) } }
+                val start = from.toInstant().toEpochMilli()
+                val description = tile.str("description")
+                LiveProgram(
+                    channelItemId = "live-$streamId",
+                    title = tile.str("title") ?: return@mapNotNull null,
+                    itemId = tile.obj("action")?.str("link")?.let(::programNameFromLink),
+                    episodeTitle = description,
+                    episodeNumber = episodeNumber(description),
+                    imageUrl = image(tile.obj("image")),
+                    startMillis = start,
+                    endMillis = minutes?.let { start + it.groupValues[1].toLong() * 60_000 },
+                )
+            }
+        }
+
+        private fun episodeNumber(description: String?): Int? =
+            description?.let { EPISODE_NUMBER.find(it.trim()) }?.groupValues?.get(1)?.toIntOrNull()
 
         internal fun programNameFromLink(link: String): String? =
             link.substringAfter("/a-z/", "").substringBefore('/').substringBefore(".relevant").takeIf { it.isNotBlank() }

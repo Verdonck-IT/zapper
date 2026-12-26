@@ -7,6 +7,10 @@ import be.verdonckit.zapper.core.OkHttpHostHttp
 import be.verdonckit.zapper.core.SecureStore
 import be.verdonckit.zapper.data.CatalogRepository
 import be.verdonckit.zapper.data.CategoryMapper
+import be.verdonckit.zapper.data.LiveGuide
+import be.verdonckit.zapper.data.LiveHistory
+import be.verdonckit.zapper.data.AiredLog
+import be.verdonckit.zapper.data.MyListStatus
 import be.verdonckit.zapper.data.MyListSync
 import be.verdonckit.zapper.data.ProgressSync
 import be.verdonckit.zapper.data.ZapperDatabase
@@ -45,6 +49,10 @@ class AppGraph(app: Application) {
     val repository = CatalogRepository(dao, categoryMapper)
     val progressSync = ProgressSync(dao, plugins)
     val myListSync = MyListSync(dao, plugins)
+    val liveGuide = LiveGuide(plugins)
+    val liveHistory = LiveHistory(dao, plugins)
+    val myListStatus = MyListStatus(dao, plugins)
+    val airedLog = AiredLog(dao, liveGuide)
 
     /** Aflevering die van de reeks naar de afleveringspagina doorgegeven wordt (sleutel: "<itemKey>|<playableId>"). */
     val episodeSelection = java.util.concurrent.ConcurrentHashMap<String, be.verdonckit.zapper.api.Episode>()
@@ -62,7 +70,11 @@ class ZapperApp : Application() {
         graph.scope.launch {
             graph.plugins.loadInstalled()
             graph.progressSync.refresh(force = true)
+            graph.liveGuide.refresh()
             graph.myListSync.refresh(force = true)
+            graph.liveHistory.refreshFollowUps()
+            graph.airedLog.record()
+            graph.myListStatus.refresh()
             // Eerste start of lege index: meteen updaten + syncen, daarna periodiek.
             MaintenanceWorker.runNow(this@ZapperApp, onlyIfStale = true)
         }

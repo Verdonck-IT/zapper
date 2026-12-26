@@ -11,16 +11,22 @@ VRT MAX, VTM GO, Play en de live-zenders van Focus en WTV staan samen in één a
 
 ## Wat kan Zapper?
 
-- **Eén startscherm voor alle zenders** – rijen per genre met programma's van alle zenders door elkaar,
-  en "Moet je nu zien" uit de populaire lijsten van de zenders zelf.
+- **Een startscherm dat jou volgt** – bovenaan een voorstel met de reden erbij, daaronder wat je aan het kijken
+  bent, wat er nu live is, en programma's die lijken op wat je keek. Enkel de drie categorieën die je het meest
+  kijkt krijgen een eigen rij; de rest vind je via "Alle categorieën".
+- **Van live naar on demand** – kijk je minstens 5 minuten live naar een programma, dan onthoudt Zapper dat en
+  staat de volgende aflevering klaar in Verder kijken (of dezelfde, als je vroeger stopte). Die geschiedenis
+  blijft op je toestel; wissen kan in Instellingen.
 - **Verder kijken zoals op de website** – Zapper volgt wat VRT MAX en Play zelf bijhouden en meldt
   je voortgang terug. Begin je op je gsm, dan kijk je verder op de TV, en omgekeerd.
 - **De volgende aflevering staat klaar** – open een reeks en Zapper selecteert het juiste seizoen en
   de aflevering waar je zat. Bekeken afleveringen en seizoenen zijn gemarkeerd. Een oude, half bekeken
   aflevering haalt je niet terug als je al verder bent; heb je alles gezien, dan staat er "Alles bekeken"
   en begint Zapper niet per ongeluk opnieuw bij aflevering 1.
-- **Mijn lijst** – bewaar programma's; de lijst is dezelfde als in de app of op de website van de zender.
-- **Live tv** – alle live-zenders op één pagina, de populairste eerst, met een knop "Naar live" als je achterloopt.
+- **Mijn lijst** – bewaar programma's; de lijst is dezelfde als in de app of op de website van de zender. Wat iets
+  nieuws heeft staat vooraan, lang afgelopen reeksen verder naar achter en wat je uitgekeken hebt helemaal achteraan.
+- **Live tv** – alle live-zenders op één pagina, de populairste eerst, met wat er nu speelt, bewegend beeld op
+  de kaart waar je op staat, een tv-gids tijdens het kijken en een knop "Naar live" als je achterloopt.
 - **Zoeken en bladeren** – door de volledige catalogus A–Z of per categorie.
 - **Gemaakt voor de afstandsbediening** – spoelen met de pijltjes, ondertitels met één knop.
 - **Ook op een tablet** – alles is aan te tikken; ☰ rechtsboven opent het menu.
@@ -46,7 +52,8 @@ programma's, seizoenen en afleveringen van VTM GO+, Streamz en VTM GO Cinema (hu
 | ![Programma](docs/screenshots/programma.jpg) **Programma** – verder kijken waar je zat, bekeken seizoenen en afleveringen. | ![Afleveringen](docs/screenshots/afleveringen.jpg) **Afleveringen** – "Volgende" en "✓ Bekeken" in één oogopslag. |
 | ![Aflevering](docs/screenshots/aflevering.jpg) **Aflevering** – eerst info, dan afspelen. | ![Menu](docs/screenshots/menu.jpg) **Menu** – Home, Zoeken, Mijn lijst, Live tv en Instellingen. |
 | ![Zoeken](docs/screenshots/zoeken.jpg) **Zoeken** – alles A–Z, of filter op categorie. | ![Live tv](docs/screenshots/live-tv.jpg) **Live tv** – alle zenders, populairste eerst. |
-| ![Live kijken](docs/screenshots/player-live.jpg) **Live kijken** – "● LIVE", of "Naar live" als je achterloopt. | |
+| ![Live kijken](docs/screenshots/player-live.jpg) **Live kijken** – "● LIVE", of "Naar live" als je achterloopt. | ![Tv-gids](docs/screenshots/gids.jpg) **Tv-gids** – ▲ tijdens live kijken; OK zapt. |
+| ![Nu live](docs/screenshots/nu-live.jpg) **Nu live voor jou** – bewegend beeld op de kaart waar je op staat. | |
 
 ## Installeren op je TV
 
@@ -89,6 +96,7 @@ werkende versie.
 | Startscherm, zoeken, lijsten | **terug** | eerst naar boven, dan terug; de app sluit nooit vanzelf |
 | Programma, aflevering | **terug** | meteen terug naar het vorige scherm |
 | Verder kijken | **OK ingedrukt houden** | naar het programma, of verwijderen uit Verder kijken |
+| Live kijken | ▲ | tv-gids: per zender nu, straks en daarna; **OK** zapt, **terug** sluit |
 | Player | ◀ / ▶ | 10 seconden spoelen; ingedrukt houden gaat sneller (30 s, 60 s) |
 | Player | **OK** | pauze / verder |
 | Player | ▼ | naar de ondertitelknop (CC); ◀ daarnaast: **Naar live** |
@@ -96,7 +104,7 @@ werkende versie.
 
 Op een tablet tik je gewoon, zoals in de Netflix-app: **☰ menu** rechtsboven opent het menu (tik ernaast om het
 te sluiten), elk ander scherm heeft linksboven een **←**, en lang indrukken op een kaart in Verder kijken opent de opties.
-Video speelt volledig scherm (veeg vanaf de rand om de Android-balken even te tonen); een tik toont de bediening: **←** en de titel bovenaan, **⟲10 ▶ 10⟳** in het midden.
+Video speelt volledig scherm (veeg vanaf de rand om de Android-balken even te tonen); een tik toont de bediening: **←**, de titel en bij live de knop **Gids** bovenaan, **⟲10 ▶ 10⟳** in het midden.
 In het loginformulier gaat **Enter** naar het volgende veld en logt Enter in het wachtwoordveld in.
 
 Gebruik je Zapper een tijdje niet, dan verschijnt een donkere, OLED-veilige screensaver

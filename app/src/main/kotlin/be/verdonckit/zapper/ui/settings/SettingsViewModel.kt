@@ -81,6 +81,10 @@ class SettingsViewModel(private val app: Application, private val graph: AppGrap
         _state.update { it.copy(appUpdate = available?.takeIf { fits }, appUpdateTooOld = available != null && !fits) }
     }
 
+    fun clearHistory() = viewModelScope.launch {
+        graph.liveHistory.clear()
+    }
+
     fun refresh() = viewModelScope.launch {
         val statuses = graph.plugins.plugins.value.values.map { p ->
             val loginState = runCatching { p.provider.isLoggedIn() }

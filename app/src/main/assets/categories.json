@@ -1,6 +1,6 @@
 {
   "_doc": [
-    "Eigen taxonomie, afgestemd op Vlaamse tv. Volgorde van 'categories' = volgorde van de rijen op het startscherm.",
+    "Eigen taxonomie, afgestemd op Vlaamse tv. Het startscherm toont enkel de drie meest bekeken categorieën; de volgorde van 'categories' telt voor Zoeken en zolang er weinig gekeken is.",
     "Toekennen gebeurt in deze volgorde:",
     "  1. 'titles': vaste titels (bv. Thuis -> Fictie) - wint altijd",
     "  2. 'providers': native categorie van de zender -> eigen categorieën",

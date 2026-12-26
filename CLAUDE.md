@@ -93,6 +93,17 @@ Klaar:
 - Volgende aflevering (10/11/2026): `pickNextUp()` negeert een platformhint vóór de verst bekeken aflevering;
   alles bekeken → `NextUpKind.FINISHED` ("Opnieuw bekijken", focus op laatst bekeken aflevering). Unit tests
   `NextUpTest`; op de tablet-emulator met "De Slimste Mens ter Wereld" (Play): "Opnieuw bekijken", focus op S24-A21.
+- Kijkgedrag en nieuw startscherm (26/12/2026, uitleg in docs/TECHNISCH.md "Kijkgedrag en voorstellen"): provider-api v6
+  (`tvGuide()`: VRT, VTM GO, Play; Focus/WTV hebben geen gids), live kijken vanaf 5 min in `live_watch` (Room v5→v6), volgende
+  aflevering na live (`LiveHistory`), voorstellen (`Recommender`), startscherm met uitgelicht voorstel, "Nu live voor jou",
+  "Voor jou" en enkel de 3 meest bekeken categorieën (wens gebruiker: op basis van kijkgedrag, geen vaste lijst).
+  Livebeeld op de kaart met de focus (`LivePreview`), tv-gids tijdens live met ▲ (`LiveGuideOverlay`).
+  `hasTouchUi()`: een televisie telt nooit als tablet (de TV-emulator meldt een touchscreen).
+  Opgelost: live startte aan het begin van de terugkijkbuffer (VRT 15 min, Play 90 min te laat) en toonde toch "● LIVE".
+  App en alle vier plugins moeten samen uitgebracht worden (API 6).
+  Mijn lijst op versheid, uitgekeken achteraan (`MyListStatus`, `Episode.publishedAtMillis`); "Voor jou" geeft wat onlangs
+  in primetime was een duwtje (`AiredLog`). Room v6. `focusRestorer` is weg: crashte in Compose 1.7 als de onthouden kaart
+  verdwenen was ("Release should only be called once"); gebruik `enterFocus` uit `TrackedFocus.kt`.
 
 Geverifieerd: provider-api + VRT-plugin + testkit compileren (Kotlin 2.1); cookie-jar; ECDSA-signatuur Python→Java;
 `./gradlew :app:assembleDebug` slaagt (21/10/2026, zonder compileerfouten of -waarschuwingen) en `./gradlew test` is groen.

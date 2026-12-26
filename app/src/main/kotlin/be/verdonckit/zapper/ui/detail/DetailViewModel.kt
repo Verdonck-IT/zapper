@@ -253,7 +253,8 @@ class DetailViewModel(private val graph: AppGraph, itemKey: String) : ViewModel(
 
     private suspend fun continueHint(): String? {
         val item = _state.value.item ?: return null
-        remoteHint = graph.dao.remoteContinueForItem(item.key).firstOrNull()?.playableId
+        // Na live kijken staat er een aflevering klaar; een hint vóór de verst bekeken aflevering telt niet (pickNextUp).
+        remoteHint = graph.dao.liveFollowUp(item.key) ?: graph.dao.remoteContinueForItem(item.key).firstOrNull()?.playableId
         return remoteHint
     }
 
@@ -287,7 +288,7 @@ class DetailViewModel(private val graph: AppGraph, itemKey: String) : ViewModel(
 
     /** (seizoenindex, aflevering) in kijkvolgorde: seizoen- en afleveringsnummer als die er zijn, anders de lijstvolgorde. */
     private fun playOrder(seasons: List<SeasonUi>): List<Pair<Int, Episode>> {
-        val seasonNumbers = seasons.mapIndexed { i, s -> i to (SEASON_NUMBER.find(s.label)?.groupValues?.get(1)?.toIntOrNull() ?: s.episodes.firstNotNullOfOrNull { it.seasonNumber }) }
+        val seasonNumbers = seasons.mapIndexed { i, s -> i to (seasonNumber(s.label) ?: s.episodes.firstNotNullOfOrNull { it.seasonNumber }) }
         val sortedSeasons = if (seasonNumbers.all { it.second != null }) seasonNumbers.sortedBy { it.second } else seasonNumbers
         return sortedSeasons.flatMap { (i, _) ->
             inEpisodeOrder(seasons[i].episodes).map { i to it }
@@ -323,6 +324,8 @@ class DetailViewModel(private val graph: AppGraph, itemKey: String) : ViewModel(
         private const val MAX_PAGES = 6
         private val EPISODE_COUNT = Regex("""\((\d+)\s+afleveringen?\)""", RegexOption.IGNORE_CASE)
         private val SEASON_NUMBER = Regex("""(?i)seizoen\s+(\d+)""")
+
+        fun seasonNumber(title: String): Int? = SEASON_NUMBER.find(title)?.groupValues?.get(1)?.toIntOrNull()
 
         fun seasonLabel(title: String) = title.replace(EPISODE_COUNT, "").trim()
         fun expectedCount(title: String) = EPISODE_COUNT.find(title)?.groupValues?.get(1)?.toIntOrNull()

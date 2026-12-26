@@ -21,6 +21,28 @@ class PlayContractTest : ContractTest("PLAY") {
 
 class PlayUnitTest {
 
+    @Test
+    fun `gids met het lopende en het volgende programma`() {
+        val ch = org.json.JSONObject(
+            """{"uuid":"abc","title":"Play Actie","epgPrograms":[
+                {"programTitle":"Storage Wars","episodeTitle":"The Old Man and the Spree","episodeNr":"17","season":"13",
+                 "timestamp":1798281900,"duration":1800,"programUuid":"85640101"},
+                {"programTitle":"Snapped","episodeTitle":null,"episodeNr":null,"season":null,"timestamp":1798283900,"duration":1800,"programUuid":null}]}""",
+        )
+        val guide = PlayProvider.guide(listOf(ch), 1798282000_000)
+        assertEquals(listOf("Storage Wars", "Snapped"), guide.map { it.title })
+        val first = guide.first()
+        assertEquals("live-abc", first.channelItemId)
+        assertEquals("85640101", first.itemId)
+        assertEquals(13 to 17, first.seasonNumber to first.episodeNumber)
+        // Reclameblok tussen twee programma's: nog het vorige.
+        assertEquals(1798283900_000, first.endMillis)
+        assertNull(PlayProvider.guide(listOf(ch), 1798284000_000).single().itemId)
+        // Verouderde of lege gids: niets.
+        assertEquals(0, PlayProvider.guide(listOf(ch), 1798290000_000).size)
+        assertEquals(0, PlayProvider.guide(listOf(org.json.JSONObject("""{"uuid":"n","epgPrograms":[]}""")), 1798282000_000).size)
+    }
+
     /**
      * Vaste testvector, berekend met de originele Python-code van de Kodi-add-on
      * (resources/lib/play/aws/cognito_idp.py) met dezelfde a, B, salt, secret block en tijd.
@@ -86,5 +108,12 @@ class PlayUnitTest {
         assertEquals(3, PlayProvider.episodeNumberFromTitle("S2 - A3: De finale"))
         assertEquals(5, PlayProvider.episodeNumberFromTitle("Aflevering 5"))
         assertNull(PlayProvider.episodeNumberFromTitle("De finale"))
+    }
+
+    @Test
+    fun `datum van een aflevering`() {
+        assertEquals(1791227700_000L, PlayProvider.publishedAt(org.json.JSONObject("""{"dates":{"publishDate":1791227700,"unpublishDate":1823378340}}""")))
+        assertNull(PlayProvider.publishedAt(org.json.JSONObject("""{"dates":{"publishDate":null}}""")))
+        assertNull(PlayProvider.publishedAt(org.json.JSONObject("{}")))
     }
 }

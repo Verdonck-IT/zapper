@@ -33,6 +33,7 @@ import be.verdonckit.zapper.data.ItemEntity
 import be.verdonckit.zapper.graph
 import be.verdonckit.zapper.ui.components.bleedHorizontal
 import be.verdonckit.zapper.ui.components.BackToTop
+import be.verdonckit.zapper.ui.components.CardBadge
 import be.verdonckit.zapper.ui.components.ContentCard
 import be.verdonckit.zapper.ui.components.requestFocusAfterLayout
 import be.verdonckit.zapper.ui.theme.ZapperColors
@@ -44,7 +45,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 fun MyListScreen(onOpen: (ItemEntity) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val graph = context.graph
-    val entries by remember { graph.dao.myList() }.collectAsStateWithLifecycle(emptyList())
+    val entries by remember { graph.myListStatus.titles() }.collectAsStateWithLifecycle(emptyList())
     val plugins by graph.plugins.plugins.collectAsStateWithLifecycle()
     val grid = rememberLazyGridState()
     val firstCard = remember { FocusRequester() }
@@ -83,7 +84,8 @@ fun MyListScreen(onOpen: (ItemEntity) -> Unit, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(18.dp),
             modifier = Modifier.bleedHorizontal(56.dp, 56.dp).fillMaxSize(),
         ) {
-            itemsIndexed(entries, key = { _, e -> e.key }) { index, e ->
+            itemsIndexed(entries, key = { _, t -> t.entry.key }) { index, title ->
+                val e = title.entry
                 val item = e.toItem()
                 ContentCard(
                     title = e.title,
@@ -92,6 +94,7 @@ fun MyListScreen(onOpen: (ItemEntity) -> Unit, onBack: () -> Unit) {
                     logoUrl = e.logoUrl,
                     providerLabel = plugins[e.providerId]?.name,
                     progress = null,
+                    badge = if (title.finished) CardBadge("Uitgekeken", ZapperColors.Surface) else null,
                     onClick = { onOpen(item) },
                     onFocus = { focused = item },
                     width = 0.dp,
@@ -106,7 +109,7 @@ fun MyListScreen(onOpen: (ItemEntity) -> Unit, onBack: () -> Unit) {
     }
 
     LifecycleResumeEffect(Unit) {
-        scope.launch { graph.myListSync.refresh() }
+        scope.launch { graph.myListSync.refresh(); graph.myListStatus.refresh() }
         onPauseOrDispose { }
     }
 

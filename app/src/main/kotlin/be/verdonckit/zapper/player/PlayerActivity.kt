@@ -13,32 +13,34 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.OptIn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
-import androidx.media3.exoplayer.drm.FrameworkMediaDrm
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import be.verdonckit.zapper.api.ErrorKind
 import be.verdonckit.zapper.api.ProviderException
-import be.verdonckit.zapper.api.StreamFormat
 import be.verdonckit.zapper.api.StreamInfo
-import be.verdonckit.zapper.core.OkHttpHostHttp
+import be.verdonckit.zapper.data.ItemEntity
 import be.verdonckit.zapper.data.ProgressEntity
 import be.verdonckit.zapper.data.ProgressSync
 import be.verdonckit.zapper.data.WatchState
 import be.verdonckit.zapper.graph
 import be.verdonckit.zapper.plugin.LoadedPlugin
+import be.verdonckit.zapper.ui.components.hasTouchUi
+import be.verdonckit.zapper.ui.theme.ZapperTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import androidx.media3.ui.R as Media3R
@@ -48,6 +50,7 @@ import androidx.media3.ui.R as Media3R
  * - ◀ / ▶ spoelen 10 s; ingedrukt houden versnelt naar 30 s en 60 s per stap.
  * - OK pauzeert / speelt verder.
  * - ▼ toont de balk met de ondertitelknop (CC); ▲ gaat terug.
+ * - Live: ▲ opent de tv-gids over het beeld (▼ in de balk en dan ▲ gaat eerst terug naar het beeld).
  * - De CC-toets op de afstandsbediening zet ondertitels aan/uit. De keuze wordt onthouden.
  */
 @OptIn(UnstableApi::class)
@@ -79,6 +82,9 @@ class PlayerActivity : ComponentActivity() {
     private val fromStart by lazy { intent.getBooleanExtra(EXTRA_FROM_START, false) }
     private val prefs by lazy { getSharedPreferences("player", MODE_PRIVATE) }
     private var isLive = false
+    private var guideOpen by mutableStateOf(false)
+    /** Tablet: knop "Gids" bovenaan, enkel bij live. */
+    private var guideButton: View? = null
 
     private val idle by lazy {
         be.verdonckit.zapper.core.IdleController(
@@ -205,12 +211,13 @@ class PlayerActivity : ComponentActivity() {
                 seekLabel,
                 FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER),
             )
+            addView(guideView(), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         })
         message.text = "Laden: $title"
         start()
     }
 
-    private val isTouch by lazy { packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN) }
+    private val isTouch by lazy { hasTouchUi() }
 
     /** Tablet: balk bovenaan met ← (terug) en de titel, zichtbaar samen met de bediening (zoals Netflix). */
     private fun touchTopBar(dp: Float): View = android.widget.LinearLayout(this).apply {
@@ -242,6 +249,19 @@ class PlayerActivity : ComponentActivity() {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding((12 * dp).toInt(), 0, 0, 0)
+        }, android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(TextView(context).apply {
+            text = "Gids"
+            textSize = 18f
+            setTextColor(0xFFFFFFFF.toInt())
+            gravity = Gravity.CENTER
+            isFocusable = false
+            visibility = View.GONE
+            minHeight = (48 * dp).toInt()
+            setPadding((20 * dp).toInt(), 0, (20 * dp).toInt(), 0)
+            background = GradientDrawable().apply { cornerRadius = 24 * dp; setColor(0x33FFFFFF) }
+            setOnClickListener { openGuide() }
+            guideButton = this
         })
     }
 
@@ -258,6 +278,7 @@ class PlayerActivity : ComponentActivity() {
         this@PlayerActivity.plugin = plugin
         this@PlayerActivity.stream = stream
         isLive = stream.isLive
+        guideButton?.visibility = if (isLive) View.VISIBLE else View.GONE
         play(plugin, stream, resumePosition(plugin, stream))
     }
 
@@ -281,40 +302,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun play(plugin: LoadedPlugin, stream: StreamInfo, resumeAt: Long) {
-        val okHttp = graph.okHttp
-        val dataSourceFactory = OkHttpDataSource.Factory(okHttp)
-            .setUserAgent(OkHttpHostHttp.USER_AGENT)
-            .setDefaultRequestProperties(stream.requestHeaders)
-
-        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
-        if (stream.drm != null) {
-            val drmManager = DefaultDrmSessionManager.Builder()
-                .setUuidAndExoMediaDrmProvider(C.WIDEVINE_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
-                .setMultiSession(stream.isLive)
-                .build(ProviderDrmCallback(plugin.provider, stream, okHttp, dataSourceFactory))
-            mediaSourceFactory.setDrmSessionManagerProvider { drmManager }
-        }
-
-        val item = MediaItem.Builder()
-            .setUri(stream.manifestUrl)
-            .setMimeType(
-                when (stream.format) {
-                    StreamFormat.DASH -> MimeTypes.APPLICATION_MPD
-                    StreamFormat.HLS -> MimeTypes.APPLICATION_M3U8
-                    StreamFormat.PROGRESSIVE -> null
-                },
-            )
-            .apply { if (stream.drm != null) setDrmConfiguration(MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID).build()) }
-            .setSubtitleConfigurations(
-                stream.subtitles.map {
-                    MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(it.url))
-                        .setLanguage(it.language).setMimeType(it.mimeType).build()
-                },
-            )
-            .build()
-
-        val exo = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(mediaSourceFactory)
+        val exo = StreamPlayback.playerBuilder(this, graph.okHttp, plugin.provider, stream)
             .setSeekBackIncrementMs(SEEK_STEP_MS)
             .setSeekForwardIncrementMs(SEEK_STEP_MS)
             .build()
@@ -345,7 +333,8 @@ class PlayerActivity : ComponentActivity() {
             }
         })
         playerView.player = exo
-        exo.setMediaItem(item, resumeAt)
+        // Live op de live-rand starten: positie 0 is het begin van de terugkijkbuffer (VRT 15 min, Play 90 min geleden).
+        exo.setMediaItem(StreamPlayback.mediaItem(stream), if (stream.isLive) C.TIME_UNSET else resumeAt)
         exo.prepare()
         exo.playWhenReady = true
         player = exo
@@ -358,7 +347,8 @@ class PlayerActivity : ComponentActivity() {
         progressJob = lifecycleScope.launch {
             var ticks = 0
             while (isActive) {
-                delay(10_000)
+                delay(TICK_MS)
+                if (isLive) recordLive()
                 saveProgress()
                 // Elke 30 s ook naar het platform, zodat de eigen app/website mee is.
                 if (++ticks % 3 == 0) reportProgress()
@@ -403,6 +393,8 @@ class PlayerActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // Screensaver open: de toets sluit die enkel.
         if (idle.handleKey(event)) return true
+        // Tv-gids open: de toetsen zijn voor de gids (terug sluit die).
+        if (guideOpen) return super.dispatchKeyEvent(event)
         val p = player ?: return super.dispatchKeyEvent(event)
         val down = event.action == KeyEvent.ACTION_DOWN
         when (event.keyCode) {
@@ -437,7 +429,7 @@ class PlayerActivity : ComponentActivity() {
                     }
                     return true
                 }
-                if (down) playerView.showController()
+                if (down && isLive) openGuide() else if (down) playerView.showController()
                 return true
             }
             KeyEvent.KEYCODE_CAPTIONS -> {
@@ -499,6 +491,39 @@ class PlayerActivity : ComponentActivity() {
             v = v.parent as? View
         }
         return false
+    }
+
+    // ---------- Tv-gids ----------
+
+    private fun guideView() = ComposeView(this).apply {
+        setContent {
+            if (!guideOpen) return@setContent
+            val channels by remember {
+                graph.dao.liveChannels().map { list -> list.sortedBy { graph.categoryMapper.liveRank(it.title) } }
+            }.collectAsStateWithLifecycle(emptyList())
+            val schedule by graph.liveGuide.schedule.collectAsStateWithLifecycle()
+            ZapperTheme { LiveGuideOverlay(channels, schedule, itemKey, onZap = ::zapTo, onClose = ::closeGuide) }
+        }
+    }
+
+    private fun openGuide() {
+        graph.scope.launch { graph.liveGuide.refresh() }
+        playerView.hideController()
+        // Anders blijft de focus in de speler en krijgt de gids de toetsen niet.
+        playerView.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        guideOpen = true
+    }
+
+    private fun closeGuide() {
+        guideOpen = false
+        playerView.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        playerView.requestFocus()
+    }
+
+    private fun zapTo(channel: ItemEntity) {
+        val playable = channel.playableId ?: return
+        startActivity(intent(this, channel.providerId, playable, channel.title, channel.key, channel.logoUrl))
+        finish()
     }
 
     // ---------- Live ----------
@@ -570,6 +595,16 @@ class PlayerActivity : ComponentActivity() {
 
     // ---------- Voortgang ----------
 
+    /** Live kijken onthouden: enkel terwijl het beeld loopt, en bij uitgesteld kijken voor het programma dat je dan ziet. */
+    private suspend fun recordLive() {
+        val channel = itemKey ?: return
+        if (player?.isPlaying != true) return
+        graph.scope.launch { graph.liveGuide.refresh() }
+        val at = System.currentTimeMillis() - (lag() ?: 0)
+        val program = graph.liveGuide.programAt(channel, at) ?: return
+        graph.liveHistory.record(channel, title, program, TICK_MS, at)
+    }
+
     private suspend fun saveProgress(position: Long? = null, duration: Long? = null) {
         val p = player
         val pos = position ?: p?.currentPosition ?: return
@@ -630,6 +665,7 @@ class PlayerActivity : ComponentActivity() {
             saveProgress(position, duration)
             reportProgress(position, duration)
             graph.progressSync.refresh(force = true)
+            if (isLive) graph.liveHistory.refreshFollowUps()
         }
     }
 
@@ -645,6 +681,8 @@ class PlayerActivity : ComponentActivity() {
         private const val EXTRA_ITEM_KEY = "itemKey"
         private const val EXTRA_IMAGE = "image"
         private const val EXTRA_FROM_START = "fromStart"
+        /** Zo vaak bewaren we wat je kijkt. */
+        private const val TICK_MS = 10_000L
         /** Meer dan dit achter de live-rand: knop "Naar live". */
         private const val BEHIND_LIVE_MS = 10_000L
         /** ⟲10 / 10⟳ op de tablet. */

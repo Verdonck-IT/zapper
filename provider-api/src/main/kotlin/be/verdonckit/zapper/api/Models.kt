@@ -95,6 +95,8 @@ data class Episode(
     val available: Boolean = true,
     /** Kijkvoortgang volgens het platform; null = niet bekeken of niet ondersteund. */
     val progress: WatchProgress? = null,
+    /** Wanneer de aflevering (ongeveer) online kwam; null = het platform zegt het niet. */
+    val publishedAtMillis: Long? = null,
 )
 
 /** Kijkvoortgang zoals het platform die bijhoudt. */
@@ -114,6 +116,22 @@ data class ContinueWatchingEntry(
     val itemId: String?,
     val itemTitle: String,
     val episode: Episode,
+)
+
+/** Eén uitzending op een live-zender ([StreamingProvider.tvGuide]). */
+data class LiveProgram(
+    /** [CatalogItem.id] van de zender (kind LIVE). */
+    val channelItemId: String,
+    val title: String,
+    /** Id van het programma in de catalogus als het platform dat meegeeft; anders koppelt de host op titel. */
+    val itemId: String? = null,
+    val episodeTitle: String? = null,
+    val seasonNumber: Int? = null,
+    val episodeNumber: Int? = null,
+    /** Liggend beeld: schermafdruk van de uitzending of een foto van het programma. */
+    val imageUrl: String? = null,
+    val startMillis: Long? = null,
+    val endMillis: Long? = null,
 )
 
 enum class StreamFormat { DASH, HLS, PROGRESSIVE }

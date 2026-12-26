@@ -60,6 +60,7 @@ import be.verdonckit.zapper.graph
 import be.verdonckit.zapper.plugin.Compatibility
 import be.verdonckit.zapper.update.AppUpdater
 import kotlinx.coroutines.delay
+import be.verdonckit.zapper.ui.components.LivePreviewSetting
 import be.verdonckit.zapper.ui.theme.ZapperColors
 
 @Composable
@@ -156,6 +157,43 @@ fun SettingsScreen(onBack: () -> Unit) {
                 onLogout = { vm.logout(p.id) },
                 onTest = { vm.healthCheck(p.id) },
             )
+        }
+        item { HomeSettings(onClearHistory = vm::clearHistory) }
+    }
+}
+
+/** Livebeeld op kaarten en de kijkgeschiedenis van dit toestel. */
+@Composable
+private fun HomeSettings(onClearHistory: () -> Unit) {
+    val context = LocalContext.current
+    var preview by remember { mutableStateOf(LivePreviewSetting.enabled(context)) }
+    var confirm by remember { mutableStateOf(false) }
+    var cleared by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxWidth().background(ZapperColors.Surface, RoundedCornerShape(8.dp)).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Startscherm en kijkgeschiedenis", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+        Text(
+            "Zapper onthoudt op dit toestel wat je live en on demand kijkt, voor volgende afleveringen en voorstellen. " +
+                "Wissen verwijdert dat ook met de plaats waar je gebleven was; de lijsten bij je zenders zelf blijven staan.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = ZapperColors.TextSecondary,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(onClick = { preview = !preview; LivePreviewSetting.set(context, preview) }) {
+                Text("Livebeeld op kaarten: ${if (preview) "aan" else "uit"}")
+            }
+            OutlinedButton(onClick = { if (confirm) { onClearHistory(); cleared = true }; confirm = !confirm }) {
+                // Bevestiging in de knop zelf: een melding bovenaan verschuift de lijst en dan springt de focus.
+                Text(
+                    when {
+                        confirm -> "Zeker? Druk nogmaals om te wissen"
+                        cleared -> "Kijkgeschiedenis gewist"
+                        else -> "Kijkgeschiedenis wissen"
+                    },
+                )
+            }
         }
     }
 }

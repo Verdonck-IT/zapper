@@ -106,7 +106,10 @@ fun ContentCard(
     onLongClick: (() -> Unit)? = null,
     /** Titel onderaan over het beeld; uit als de naam al onder de kaart staat. */
     showTitle: Boolean = true,
+    /** Live-zender: bewegend beeld zolang de focus op de kaart staat. */
+    preview: PreviewSource? = null,
 ) {
+    var focused by remember { mutableStateOf(false) }
     val hasCandidates = imageUrls.any { !it.isNullOrBlank() }
     var imageFailed by remember(imageUrls) { mutableStateOf(!hasCandidates) }
 
@@ -117,7 +120,7 @@ fun ContentCard(
             .then(if (width > 0.dp) Modifier.width(width) else Modifier.fillMaxWidth())
             .aspectRatio(16f / 9f)
             .touchClickable(onLongClick = onLongClick, onClick = onClick)
-            .onFocusChanged { if (it.isFocused) onFocus() },
+            .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() },
         shape = CardDefaults.shape(RoundedCornerShape(6.dp)),
         scale = CardDefaults.scale(focusedScale = 1.08f),
         border = CardDefaults.border(
@@ -126,35 +129,39 @@ fun ContentCard(
         colors = CardDefaults.colors(containerColor = ZapperColors.Surface),
     ) {
         Box(Modifier.fillMaxSize()) {
-            ArtworkImage(
-                urls = imageUrls,
-                brandColor = brandColor,
-                onAllFailed = { imageFailed = true },
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                var logoFailed by remember(logoUrl) { mutableStateOf(logoUrl.isNullOrBlank()) }
-                if (!logoFailed) {
-                    // Voorlaatste niveau: titel-art (transparant) passend op de merkkleur.
-                    AsyncImage(
-                        model = logoUrl,
-                        contentDescription = title,
-                        contentScale = ContentScale.Fit,
-                        onError = { logoFailed = true },
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 22.dp),
-                    )
-                } else {
-                    // Laatste niveau: gegenereerde titelkaart in de kleur van de zender.
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black),
-                        color = Color.White,
-                        textAlign = TextAlign.Center,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.align(Alignment.Center).padding(16.dp),
-                    )
+            val artwork: @Composable () -> Unit = {
+                ArtworkImage(
+                    urls = imageUrls,
+                    brandColor = brandColor,
+                    onAllFailed = { imageFailed = true },
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    var logoFailed by remember(logoUrl) { mutableStateOf(logoUrl.isNullOrBlank()) }
+                    if (!logoFailed) {
+                        // Voorlaatste niveau: titel-art (transparant) passend op de merkkleur.
+                        AsyncImage(
+                            model = logoUrl,
+                            contentDescription = title,
+                            contentScale = ContentScale.Fit,
+                            onError = { logoFailed = true },
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 22.dp),
+                        )
+                    } else {
+                        // Laatste niveau: gegenereerde titelkaart in de kleur van de zender.
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black),
+                            color = Color.White,
+                            textAlign = TextAlign.Center,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.align(Alignment.Center).padding(16.dp),
+                        )
+                    }
                 }
             }
+            artwork()
+            if (preview != null && focused) LivePreview(preview, poster = artwork)
             if (!imageFailed && showTitle) {
                 Box(
                     Modifier
@@ -263,6 +270,8 @@ fun HeroInfo(
     providerLabel: String?,
     modifier: Modifier = Modifier,
     descriptionLines: Int = 3,
+    /** Waarom dit hier staat, bv. "Omdat je Thuis keek". */
+    reason: String? = null,
 ) {
     var logoFailed by remember(logoUrl) { mutableStateOf(logoUrl.isNullOrBlank()) }
     Column(modifier.width(560.dp)) {
@@ -286,6 +295,16 @@ fun HeroInfo(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(vertical = 6.dp),
+            )
+        }
+        if (!reason.isNullOrBlank()) {
+            Text(
+                reason,
+                style = MaterialTheme.typography.titleMedium,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(bottom = 4.dp),
             )
         }
         if (!description.isNullOrBlank()) {

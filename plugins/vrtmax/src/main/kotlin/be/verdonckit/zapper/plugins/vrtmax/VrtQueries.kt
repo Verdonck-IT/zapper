@@ -33,6 +33,7 @@ internal object VrtQueries {
           action { ... on LinkAction { link } }
           primaryMeta { type value shortValue longValue }
           progress { durationInSeconds progressInSeconds completed }
+          trackingData { data }
           preview { heading { ... on Banner { title } } }
           actionItems { action { __typename ... on ListDeleteAction { id listName } } }
         }

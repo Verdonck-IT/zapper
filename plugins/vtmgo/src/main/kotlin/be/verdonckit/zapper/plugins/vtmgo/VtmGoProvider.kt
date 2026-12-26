@@ -10,6 +10,8 @@ import be.verdonckit.zapper.api.ErrorKind
 import be.verdonckit.zapper.api.HostServices
 import be.verdonckit.zapper.api.ItemDetails
 import be.verdonckit.zapper.api.ItemKind
+import be.verdonckit.zapper.api.GUIDE_LENGTH
+import be.verdonckit.zapper.api.LiveProgram
 import be.verdonckit.zapper.api.LoginFailure
 import be.verdonckit.zapper.api.LoginMethod
 import be.verdonckit.zapper.api.LoginResult
@@ -163,13 +165,16 @@ class VtmGoProvider : StreamingProvider {
                 id = "live-$id",
                 kind = ItemKind.LIVE,
                 title = name,
-                description = now?.takeIf { it != "Geen uitzending" }?.let { "Nu: $it" } ?: "Live op $name",
+                description = now?.takeIf { it != NO_BROADCAST }?.let { "Nu: $it" } ?: "Live op $name",
                 backdropUrl = ch.str("backgroundImageUrl"),
                 logoUrl = ch.str("channelLogoUrl"),
                 nativeCategoryIds = listOf(LIVE),
                 playableId = "$LIVE_PREFIX$id",
             )
         }
+
+    /** Zelfde call als de zenderlijst: elke zender heeft zijn uitzendingen van vandaag bij. */
+    override suspend fun tvGuide(): List<LiveProgram> = guide(api.get("/live"), host.nowMillis())
 
     // ---------- Details & afleveringen ----------
 
@@ -495,10 +500,41 @@ class VtmGoProvider : StreamingProvider {
 
         /** De uitzending die nu loopt (startsAt ≤ nu < endsAt). */
         internal fun currentBroadcast(broadcasts: List<JSONObject>, nowMillis: Long): JSONObject? = broadcasts.firstOrNull { b ->
-            val start = b.str("startsAt")?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
-            val end = b.str("endsAt")?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
+            val start = millis(b.str("startsAt"))
+            val end = millis(b.str("endsAt"))
             start != null && end != null && nowMillis in start until end
         }
+
+        internal fun guide(live: JSONObject, nowMillis: Long): List<LiveProgram> = live.arr("channels").objects().flatMap { ch ->
+            val id = ch.str("channelId") ?: return@flatMap emptyList()
+            ch.arr("broadcasts").objects()
+                .mapNotNull { broadcast(id, it) }
+                .filter { (it.endMillis ?: 0) > nowMillis }
+                .sortedBy { it.startMillis }
+                .take(GUIDE_LENGTH)
+        }
+
+        private fun broadcast(channelId: String, b: JSONObject): LiveProgram? {
+            val title = b.obj("title")?.str("label")?.takeIf { it != NO_BROADCAST } ?: return null
+            // "S4 A42"
+            val code = b.obj("seasonAndEpisodeLabel")?.str("label")?.let { EPISODE_CODE.find(it) }
+            return LiveProgram(
+                channelItemId = "live-$channelId",
+                title = title,
+                episodeTitle = b.str("episodeTitle"),
+                seasonNumber = code?.groupValues?.get(1)?.toIntOrNull(),
+                episodeNumber = code?.groupValues?.get(2)?.toIntOrNull(),
+                imageUrl = b.str("episodeImageUrl") ?: b.str("programImageUrl"),
+                startMillis = millis(b.str("startsAt")) ?: return null,
+                endMillis = millis(b.str("endsAt")) ?: return null,
+            )
+        }
+
+        private const val NO_BROADCAST = "Geen uitzending"
+        private val EPISODE_CODE = Regex("""S(\d+)\s*A(\d+)""")
+
+        private fun millis(iso: String?): Long? =
+            iso?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
 
         /** Films hebben een duur als label ("1u 45min"), reeksen "7 seizoenen". */
         internal fun kindFromLabels(labels: List<String>, storefront: String): ItemKind = when {

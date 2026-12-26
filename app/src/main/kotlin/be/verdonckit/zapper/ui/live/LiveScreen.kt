@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -24,7 +25,16 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.lifecycleScope
+import be.verdonckit.zapper.data.LiveGuide
+import be.verdonckit.zapper.ui.components.LivePreviewSetting
+import be.verdonckit.zapper.ui.components.PreviewSource
+import be.verdonckit.zapper.ui.components.hasTouchUi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -48,6 +58,9 @@ fun LiveScreen(onBack: () -> Unit) {
         graph.dao.liveChannels().map { list -> list.sortedBy { graph.categoryMapper.liveRank(it.title) } }
     }.collectAsStateWithLifecycle(emptyList())
     val plugins by graph.plugins.plugins.collectAsStateWithLifecycle()
+    val schedule by graph.liveGuide.schedule.collectAsStateWithLifecycle()
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val preview = remember { !context.hasTouchUi() && LivePreviewSetting.enabled(context) }
     val grid = rememberLazyGridState()
     val firstCard = remember { FocusRequester() }
     var firstFocused by remember { mutableStateOf(false) }
@@ -81,15 +94,17 @@ fun LiveScreen(onBack: () -> Unit) {
                 // Bijna zwart met een vleugje merkkleur: zenderlogo's (vaak in de merkkleur zelf) blijven leesbaar.
                 val brand = plugins[ch.providerId]?.provider?.info?.brandColor
                     ?.let { lerp(Color(it), Color.Black, 0.82f) } ?: ZapperColors.Surface
+                val program = LiveGuide.programAt(schedule[ch.key].orEmpty(), now)
                 Column {
                     ContentCard(
                         title = ch.title,
-                        // Eigen zenderkaart als de plugin die levert (bv. Focus, WTV); anders het logo op de merkkleur.
-                        imageUrls = listOf(ch.backdropUrl),
+                        // Beeld van het programma; anders de eigen zenderkaart (bv. Focus, WTV) of het logo op de merkkleur.
+                        imageUrls = listOf(program?.imageUrl, ch.backdropUrl),
                         brandColor = brand,
                         logoUrl = ch.logoUrl,
                         providerLabel = null,
-                        progress = null,
+                        progress = program?.let { liveProgress(it, now) },
+                        preview = ch.playableId?.takeIf { preview }?.let { PreviewSource(ch.providerId, it) },
                         badge = CardBadge("●  LIVE", ZapperColors.Accent),
                         onClick = {
                             ch.playableId?.let {
@@ -111,12 +126,29 @@ fun LiveScreen(onBack: () -> Unit) {
                         color = Color.White,
                         modifier = Modifier.padding(top = 10.dp),
                     )
-                    plugins[ch.providerId]?.name?.let {
-                        Text(it, style = MaterialTheme.typography.labelMedium, color = ZapperColors.TextSecondary)
-                    }
+                    val line = program?.let { p -> listOfNotNull(p.title, p.endMillis?.let { "tot ${clock(it)}" }).joinToString(" · ") }
+                        ?: plugins[ch.providerId]?.name.orEmpty()
+                    Text(
+                        line,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ZapperColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
+    }
+
+    LifecycleResumeEffect(Unit) {
+        val job = lifecycleScope.launch {
+            while (true) {
+                graph.liveGuide.refresh()
+                now = System.currentTimeMillis()
+                delay(30_000)
+            }
+        }
+        onPauseOrDispose { job.cancel() }
     }
 
     LaunchedEffect(channels.isNotEmpty()) {

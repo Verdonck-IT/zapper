@@ -44,7 +44,7 @@ Plugins leveren enkel logica: inloggen, catalogus, details, stream resolven. Net
 Fouten gaan via `ProviderException` met een `ErrorKind`; `API_CHANGED` betekent dat het platform
 gewijzigd is en is het signaal voor de health-check.
 
-Elke breaking change verhoogt `PROVIDER_API_VERSION` (nu **5**) en vraagt een app-release; de app
+Elke breaking change verhoogt `PROVIDER_API_VERSION` (nu **6**) en vraagt een app-release; de app
 laadt enkel plugins met exact dezelfde versie.
 
 **Compatibiliteit app ↔ plugins.** De workflows lezen `PROVIDER_API_VERSION` uit provider-api (geen tweede
@@ -70,6 +70,16 @@ Optionele mogelijkheden staan als vlag in `ProviderInfo`:
 
 VTM GO staat niet in de tabel: `requiresLogin`, `syncsProgress`, `supportsMyList`, `supportsContinueRemoval`
 en `loginMethod = DEVICE_CODE`.
+
+`tvGuide()` (v6, geen vlag; standaard leeg) geeft per live-zender het lopende en de volgende programma's
+(`LiveProgram`), met waar mogelijk seizoen, aflevering, beeld en programma-id:
+
+| | Bron | Bijzonderheden |
+|---|---|---|
+| VRT MAX | GraphQL `ElectronicProgramGuidePage` (`current`, `next`) op `/vrtmax/tv-gids/<zender>/` | uren als tekst; beeld = schermafdruk van de livestream (max. 2 min oud); niet voor Sporza en VRT NWS |
+| VTM GO | `broadcasts` in `/live` | volledige dag, met "S4 A42" en beeld |
+| Play | `epgPrograms` in `/tv/v1/liveStreams` | enkel nu + volgende; soms met programma-id |
+| Focus & WTV | – | geen gids gevonden |
 
 DRM wordt nooit omzeild: plugins leveren een manifest en een Widevine-licentie-URL met headers,
 de app speelt af via de Widevine-CDM van het toestel.
@@ -116,7 +126,7 @@ de app speelt af via de Widevine-CDM van het toestel.
 
 ## Categorieën en volgorde
 
-`app/src/main/assets/categories.json` bepaalt de rijen op het startscherm:
+`app/src/main/assets/categories.json` deelt alles in categorieën in (startscherm en Zoeken):
 
 1. `titles` – vaste titels (bv. Thuis → Fictie), wint altijd;
 2. `providers.<id>` – native categorie van de zender → eigen categorieën;
@@ -140,13 +150,47 @@ als die niet vóór de verst bekeken aflevering ligt → hervatten of de aflever
 `FINISHED` als alles bekeken is. Bij `FINISHED` start "Opnieuw bekijken" bij aflevering 1 en gaat de focus
 naar de laatst bekeken aflevering in plaats van naar de afspeelknop.
 
+## Kijkgedrag en voorstellen
+
+Alles gebeurt lokaal, zonder AI of externe dienst. Wissen: Instellingen → Kijkgeschiedenis wissen.
+
+- **Live onthouden** – `PlayerActivity.recordLive()` telt elke 10 s dat het beeld loopt op bij het programma uit
+  `LiveGuide` (bij uitgesteld kijken: het programma dat je dan ziet) in de tabel `live_watch`. Telt mee vanaf 5 min per uitzending, zapbeurten
+  opgeteld; korter kijken wordt na een dag gewist, de rest na 180 dagen. Miniaturen tellen niet.
+- **Koppelen** – `LiveMatcher`: programma-id, anders exact dezelfde genormaliseerde titel; bij twijfel niets.
+- **Wat staat klaar** – `LiveHistory.refreshFollowUps()` zoekt de uitgezonden aflevering (nummer, anders titel).
+  Uitgekeken (gestopt in de laatste 10 % en minstens de helft gezien) → volgende, anders dezelfde. De uitgekeken
+  aflevering krijgt lokaal "bekeken" (niet bij het platform), zodat de programmapagina meteen juist staat. Elke 3 u
+  opnieuw, want een aflevering komt vaak later online. Nieuws komt niet in Verder kijken.
+- **Voorstellen** – `Recommender`: smaak = live + on demand + de lijsten van de platformen, met een halfwaardetijd van
+  30 dagen. Score op categorie, zeldzame woorden in titel/omschrijving en zender; afgewisseld per categorie en reden.
+- **Onlangs op tv** – `AiredLog` onthoudt uit de tv-gids wat tussen 18 en 23 u begint (tabel `aired`, 30 dagen) en
+  `Recommender` geeft dat een klein duwtje dat per week halveert, enkel binnen je smaak; nieuws en weer niet. De gidsen
+  kijken maar enkele uren vooruit: `MaintenanceWorker` haalt ze daarom ook om de 3 u op.
+- **Volgorde van Mijn lijst** – `MyListStatus` kijkt per titel om de 6 u (of na het kijken) de afleveringen na (tabel
+  `list_status`): recentste van nieuwe aflevering, toegevoegd of bekeken eerst; uitgekeken (`pickNextUp` = `FINISHED`)
+  achteraan en niet op het startscherm, tot er iets nieuws is. De datum komt uit `Episode.publishedAtMillis`: Play
+  `dates.publishDate`, VRT het artikel-id in `trackingData` (aanmaakmoment in ms). VTM GO geeft niets: daar telt een
+  andere laatste aflevering dan vorige keer als nieuw; tot dan geldt de titel als 180 dagen oud.
+- **Startscherm** (`HomeViewModel`): uitgelicht voorstel → Verder kijken → Nu live voor jou → Voor jou → Mijn lijst →
+  Moet je nu zien → 3 meest bekeken categorieën. Het uitgelichte voorstel ligt 5 s na het openen vast, zodat het
+  niet wisselt terwijl je op OK drukt.
+
+**Livebeeld op kaarten** (`ui/components/LivePreview.kt`): één ExoPlayer, enkel op de kaart met de focus, na 1 s, zonder
+geluid, max. 540p en 2 min; losgelaten zodra het scherm niet meer vooraan staat. SurfaceView, omdat beveiligde streams
+niet in een TextureView mogen. Niet op tablets (geen focus). De speler en dit beeld delen `StreamPlayback`.
+
+**Tv-gids tijdens live** (`player/LiveGuideOverlay.kt`): Compose over de speler; zolang `guideOpen` gaan de toetsen naar
+de gids. Zappen start een nieuwe `PlayerActivity`. Live start op de live-rand (`C.TIME_UNSET`); positie 0 is het begin
+van de terugkijkbuffer.
+
 ## Aanraking (tablet)
 
 tv-material 1.0.0 (`Card`, `Surface`, `Button`) reageert enkel op de OK-toets, niet op aanraking.
 `ui/components/Touch.kt` voegt `Modifier.touchClickable` toe (tik + lang indrukken) en eigen `Button`/
 `OutlinedButton`-wrappers met dezelfde naam: gebruik in schermen altijd die uit `ui.components`, niet
 `androidx.tv.material3.Button`. Nieuwe klikbare tv-material-elementen krijgen `touchClickable` mee.
-`isTouchDevice()` (FEATURE_TOUCHSCREEN) wisselt hints ("☰ menu" i.p.v. "◀ menu").
+`isTouchDevice()` (FEATURE_TOUCHSCREEN en geen leanback: ook de TV-emulator en sommige boxen melden een touchscreen) wisselt hints ("☰ menu" i.p.v. "◀ menu").
 `IdleController.handleTouch` laat aanraking meetellen als activiteit en sluit de screensaver met een tik.
 Enkel op touch-toestellen: `TouchBackButton` linksboven op elk scherm behalve home (in `AppNav`, niet focusbaar);
 het hoofdbeeld van het startscherm is het eerste lijstitem en scrolt mee weg; de player krijgt een balk met ← en
@@ -267,11 +311,12 @@ Voor de nachtelijke check: één keer zo inloggen op de runner thuis.
 5. Eigen licentieformaat? `DrmInfo(handledByProvider = true)` en `acquireLicense()` implementeren.
 6. Kijkvoortgang, Mijn lijst of verwijderen uit "Verder kijken"? De vlaggen in `ProviderInfo` zetten
    en de bijbehorende methodes implementeren.
+7. Live-zenders met een gids? `tvGuide()` implementeren, met `channelItemId` = het id van de zender in de catalogus.
 
 ## Bekende beperkingen
 
 - Het Widevine-niveau van de TV (L1/L3) bepaalt de maximale kwaliteit.
-- Nog niet gebouwd: programma's op aanvraag van Focus & WTV, EPG voor live tv,
+- Nog niet gebouwd: programma's op aanvraag en tv-gids van Focus & WTV,
   automatisch de volgende aflevering na het einde.
 - De Play-plugin is enkel voor de publieke delen live getest; login, streams en voortgang
   vragen een account.

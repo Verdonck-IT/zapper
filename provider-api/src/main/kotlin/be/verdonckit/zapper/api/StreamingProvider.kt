@@ -4,7 +4,10 @@ package be.verdonckit.zapper.api
  * Versie van het plugin-contract. Verhoog dit bij elke breaking change in deze module.
  * De host laadt enkel plugins waarvan `apiVersion` in het manifest exact gelijk is.
  */
-const val PROVIDER_API_VERSION = 5
+const val PROVIDER_API_VERSION = 6
+
+/** Zoveel programma's per zender toont de host in de gids. */
+const val GUIDE_LENGTH = 6
 
 /**
  * Eén streamingplatform (VRT MAX, VTM GO, ...).
@@ -87,6 +90,13 @@ interface StreamingProvider {
      * in de volgorde van het platform. Enkel nodig als [ProviderInfo.supportsMyList] true is.
      */
     suspend fun myList(): List<CatalogItem> = emptyList()
+
+    /**
+     * Tv-gids van de live-zenders: per zender het lopende programma en, als het platform die meedeelt, de
+     * volgende ([GUIDE_LENGTH] is genoeg). Op beginuur. Zenders zonder gids laat je weg. De host roept dit om
+     * de paar minuten op zolang live tv in beeld is, dus zo weinig mogelijk calls.
+     */
+    suspend fun tvGuide(): List<LiveProgram> = emptyList()
 
     /** Programma toevoegen aan of verwijderen uit "Mijn lijst" bij het platform. */
     suspend fun setInMyList(itemId: String, inList: Boolean): Unit =

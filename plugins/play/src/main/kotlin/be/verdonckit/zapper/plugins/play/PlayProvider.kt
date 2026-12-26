@@ -10,6 +10,8 @@ import be.verdonckit.zapper.api.HostServices
 import be.verdonckit.zapper.api.HttpRequest
 import be.verdonckit.zapper.api.ItemDetails
 import be.verdonckit.zapper.api.ItemKind
+import be.verdonckit.zapper.api.GUIDE_LENGTH
+import be.verdonckit.zapper.api.LiveProgram
 import be.verdonckit.zapper.api.LogLevel
 import be.verdonckit.zapper.api.LoginResult
 import be.verdonckit.zapper.api.NativeCategory
@@ -180,6 +182,9 @@ class PlayProvider : StreamingProvider {
             )
         }
 
+    override suspend fun tvGuide(): List<LiveProgram> =
+        guide(api.getArray("/tv/v1/liveStreams", authenticated = false).objects(), host.nowMillis())
+
     // ---------- Details & afleveringen ----------
 
     override suspend fun details(itemId: String): ItemDetails {
@@ -226,6 +231,7 @@ class PlayProvider : StreamingProvider {
             seasonNumber = v.optInt("seasonNumber", 0).takeIf { it > 0 } ?: seasonTitle?.let(::trailingNumber),
             episodeNumber = v.optInt("episodeNumber", 0).takeIf { it > 0 } ?: episodeNumberFromTitle(title),
             progress = watchProgress(position, duration),
+            publishedAtMillis = publishedAt(v),
         )
     }
 
@@ -359,6 +365,30 @@ class PlayProvider : StreamingProvider {
     }.getOrDefault(emptyMap())
 
     companion object {
+        /**
+         * `epgPrograms` = het lopende en het volgende programma; `timestamp` en `duration` in seconden.
+         * Tussen twee programma's (reclame) loopt het vorige door tot het volgende begint.
+         */
+        internal fun guide(channels: List<JSONObject>, nowMillis: Long): List<LiveProgram> = channels.flatMap { ch ->
+            val uuid = ch.str("uuid") ?: return@flatMap emptyList()
+            val programs = ch.arr("epgPrograms").objects().filter { it.optLong("timestamp") > 0 }.sortedBy { it.optLong("timestamp") }
+            programs.mapIndexedNotNull { i, p ->
+                val start = p.optLong("timestamp") * 1000
+                val end = programs.getOrNull(i + 1)?.let { it.optLong("timestamp") * 1000 } ?: (start + p.optLong("duration") * 1000)
+                if (end <= nowMillis) return@mapIndexedNotNull null
+                LiveProgram(
+                    channelItemId = "live-$uuid",
+                    title = p.str("programTitle") ?: return@mapIndexedNotNull null,
+                    itemId = p.str("programUuid"),
+                    episodeTitle = p.str("episodeTitle"),
+                    seasonNumber = p.str("season")?.toIntOrNull(),
+                    episodeNumber = p.str("episodeNr")?.toIntOrNull(),
+                    startMillis = start,
+                    endMillis = end,
+                )
+            }.take(GUIDE_LENGTH)
+        }
+
         private const val LIVE = "live"
         private const val POPULAR = "populair"
         private const val ALL = "alles"
@@ -405,6 +435,9 @@ class PlayProvider : StreamingProvider {
         internal fun episodeNumberFromTitle(title: String): Int? =
             CODE_IN_SUBTITLE.find(title)?.groupValues?.get(2)?.toIntOrNull()
                 ?: EPISODE_IN_TITLE.find(title)?.groupValues?.get(1)?.toIntOrNull()
+
+        /** "dates.publishDate" in seconden. */
+        internal fun publishedAt(video: JSONObject): Long? = video.obj("dates")?.optLong("publishDate", 0)?.takeIf { it > 0 }?.times(1000)
 
         internal fun trailingNumber(s: String): Int? = Regex("""(\d+)\s*$""").find(s)?.groupValues?.get(1)?.toIntOrNull()
 

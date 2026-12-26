@@ -1,5 +1,6 @@
 package be.verdonckit.zapper.ui.components
 
+import android.content.Context
 import android.content.pm.PackageManager
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.background
@@ -51,11 +52,14 @@ fun Modifier.touchClickable(
     }
 }
 
-/** Toestel met touchscreen (tablet/gsm); Android TV's melden dat niet. */
+/** Tablet of gsm. Sommige tv's en boxen (en de TV-emulator) melden ook een touchscreen: een televisie is er nooit een. */
+fun Context.hasTouchUi(): Boolean =
+    packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN) && !packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+
 @Composable
 fun isTouchDevice(): Boolean {
     val context = LocalContext.current
-    return remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN) }
+    return remember { context.hasTouchUi() }
 }
 
 /** tv-material [TvButton] die ook op aanraking reageert. */
